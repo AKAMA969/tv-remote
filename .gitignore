@@ -1,0 +1,18 @@
+# Build output — matches at any depth, not just the repo root
+build/
+.gradle/
+.cxx/
+.externalNativeBuild/
+.kotlin/
+/captures
+
+# Local machine config
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Signing material must never be committed
+*.jks
+*.keystore
+keystore.properties
