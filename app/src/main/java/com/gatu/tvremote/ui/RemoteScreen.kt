@@ -1,5 +1,17 @@
 package com.gatu.tvremote.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.Slider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -108,6 +121,8 @@ fun RemoteScreen(
                 onClick = { onPress(AtvKey.MENU) },
             )
         }
+
+        Touchpad(onPress = onPress)
 
         DPad(
             onUp = { onPress(AtvKey.DPAD_UP) },
@@ -300,6 +315,90 @@ private fun StatusHeader(
                 onClick = onOpenSettings,
                 size = 48.dp,
                 container = Color.Transparent,
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun Touchpad(onPress: (Int) -> Unit) {
+    var sensitivity by remember { mutableFloatStateOf(1.5f) }
+    val density = LocalDensity.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "TOUCHPAD",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(220.dp)
+                .shadow(18.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF09182B))
+                .border(
+                    2.dp,
+                    Color(0xFF168BFF).copy(alpha = 0.75f),
+                    RoundedCornerShape(20.dp)
+                )
+                .clickable { onPress(AtvKey.DPAD_CENTER) }
+                .pointerInput(sensitivity) {
+                    var horizontal = 0f
+                    var vertical = 0f
+                    val threshold = with(density) {
+                        (42.dp / sensitivity).toPx()
+                    }
+
+                    detectDragGestures(
+                        onDragStart = {
+                            horizontal = 0f
+                            vertical = 0f
+                        },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            horizontal += amount.x
+                            vertical += amount.y
+
+                            while (horizontal >= threshold) {
+                                onPress(AtvKey.DPAD_RIGHT)
+                                horizontal -= threshold
+                            }
+                            while (horizontal <= -threshold) {
+                                onPress(AtvKey.DPAD_LEFT)
+                                horizontal += threshold
+                            }
+                            while (vertical >= threshold) {
+                                onPress(AtvKey.DPAD_DOWN)
+                                vertical -= threshold
+                            }
+                            while (vertical <= -threshold) {
+                                onPress(AtvKey.DPAD_UP)
+                                vertical += threshold
+                            }
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "SWIPE TO NAVIGATE\nTAP TO SELECT",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Sensitivity", color = MaterialTheme.colorScheme.onSurface)
+            Slider(
+                value = sensitivity,
+                onValueChange = { sensitivity = it },
+                valueRange = 0.7f..2.5f,
+                modifier = Modifier.weight(1f),
             )
         }
     }

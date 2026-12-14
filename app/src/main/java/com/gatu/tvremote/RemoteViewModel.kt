@@ -1,6 +1,11 @@
 package com.gatu.tvremote
 
 import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
 import android.os.Build
 import android.util.Log
 import android.os.VibrationEffect
@@ -13,12 +18,12 @@ import com.gatu.tvremote.data.SettingsStore
 import com.gatu.tvremote.data.TvDiscovery
 import com.gatu.tvremote.data.TvSettings
 import com.gatu.tvremote.data.atv.AtvCertificateStore
-import com.gatu.tvremote.data.atv.AtvKey
 import com.gatu.tvremote.data.atv.AtvPairingSession
-import com.gatu.tvremote.data.atv.AtvRemoteClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 enum class ConnectionState { Unknown, Connecting, Connected, Error }
@@ -49,8 +54,43 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
-    private var remote: AtvRemoteClient? = null
+    private var tvService: TvConnectionService? = null
+    private var serviceBound = false
+    private var serviceStateJob: Job? = null
     private var pairingSession: AtvPairingSession? = null
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val service = (binder as? TvConnectionService.LocalBinder)
+                ?.getService() ?: return
+            tvService = service
+            service.connectTo(_state.value.settings.host)
+            serviceStateJob?.cancel()
+            serviceStateJob = viewModelScope.launch {
+                combine(
+                    service.connection,
+                    service.powered,
+                    service.message
+                ) { connection, powered, message ->
+                    Triple(connection, powered, message)
+                }.collect { (connection, powered, message) ->
+                    _state.value = _state.value.copy(
+                        connection = connection,
+                        powered = powered,
+                        message = message
+                    )
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            tvService = null
+            serviceStateJob?.cancel()
+            _state.value = _state.value.copy(
+                connection = ConnectionState.Unknown
+            )
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -73,44 +113,29 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     fun connect() {
         val settings = _state.value.settings
         if (!settings.isConfigured) return
-        viewModelScope.launch {
-            _state.value = _state.value.copy(
-                connection = ConnectionState.Connecting,
-                message = null,
-            )
-            remote?.close()
-            val client = AtvRemoteClient(
-                host = settings.host,
-                identity = identity,
-                onPowerState = { on ->
-                    _state.value = _state.value.copy(powered = on)
-                },
-                onDisconnect = { reason ->
-                    _state.value = _state.value.copy(
-                        connection = ConnectionState.Error,
-                        message = reason,
-                    )
-                },
-            )
-            remote = client
 
-            client.connect().fold(
-                onSuccess = {
-                    _state.value = _state.value.copy(
-                        connection = ConnectionState.Connected,
-                        powered = client.isOn,
-                        message = null,
-                    )
-                },
-                onFailure = { error ->
-                    Log.w(TAG, "Remote connection to ${settings.host} failed", error)
-                    _state.value = _state.value.copy(
-                        connection = ConnectionState.Error,
-                        // A refused certificate is the normal signal that the TV
-                        // has forgotten this client, not a network problem.
-                        message = describeConnectFailure(error),
-                    )
-                },
+        _state.value = _state.value.copy(
+            connection = ConnectionState.Connecting,
+            message = null
+        )
+
+        val context = getApplication<Application>()
+        val intent = Intent(context, TvConnectionService::class.java).apply {
+            action = TvConnectionService.ACTION_CONNECT
+            putExtra(TvConnectionService.EXTRA_HOST, settings.host)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
+        }
+
+        if (!serviceBound) {
+            serviceBound = context.bindService(
+                Intent(context, TvConnectionService::class.java),
+                serviceConnection,
+                Context.BIND_AUTO_CREATE
             )
         }
     }
@@ -205,9 +230,9 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Forgets the client identity, so the next pairing starts clean. */
     fun unpair() {
+        tvService?.disconnect()
+
         viewModelScope.launch {
-            remote?.close()
-            remote = null
             AtvCertificateStore.reset(getApplication())
             store.save(TvSettings(host = _state.value.settings.host))
             _state.value = _state.value.copy(
@@ -239,38 +264,30 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     // -------------------------------------------------------------- actions
 
     fun press(keyCode: Int) {
-        val client = remote
-        if (client == null || !client.isConnected) {
+        if (tvService == null || _state.value.connection != ConnectionState.Connected) {
             report("Not connected to the TV")
             return
         }
         haptic()
-        client.sendKey(keyCode)
+        tvService?.sendKey(keyCode)
     }
 
     fun launchApp(link: String) {
-        val client = remote
-        if (client == null || !client.isConnected) {
+        if (tvService == null || _state.value.connection != ConnectionState.Connected) {
             report("Not connected to the TV")
             return
         }
         haptic()
-        client.launchAppLink(link)
+        tvService?.launchApp(link)
     }
 
-    /**
-     * POWER is a toggle on this protocol, so it is only sent when the TV's
-     * reported state differs from the one requested.
-     */
     fun setPower(on: Boolean) {
-        val client = remote
-        if (client == null || !client.isConnected) {
+        if (tvService == null || _state.value.connection != ConnectionState.Connected) {
             report("Not connected to the TV")
             return
         }
-        if (client.isOn == on) return
         haptic()
-        client.sendKey(AtvKey.POWER)
+        tvService?.setPower(on)
     }
 
     fun openSettings() {
@@ -288,7 +305,11 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        remote?.close()
+        serviceStateJob?.cancel()
+        if (serviceBound) {
+            getApplication<Application>().unbindService(serviceConnection)
+            serviceBound = false
+        }
         pairingSession?.close()
         super.onCleared()
     }

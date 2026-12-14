@@ -2,6 +2,7 @@ package com.gatu.tvremote
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +38,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TvRemoteApp(viewModel: RemoteViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    BackHandler(enabled = state.showSettings) {
+        viewModel.closeSettings()
+    }
     val snackbarHostState = remember { SnackbarHostState() }
 
     // Surface transport failures without stealing focus from the keypad.

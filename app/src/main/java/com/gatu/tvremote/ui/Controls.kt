@@ -1,6 +1,7 @@
 package com.gatu.tvremote.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -32,8 +34,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private fun Modifier.key(shape: Shape, container: Color, onClick: () -> Unit) =
-    this.clip(shape)
+    this
+        .shadow(12.dp, shape, clip = false)
+        .clip(shape)
         .background(container)
+        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), shape)
         .clickable(onClick = onClick)
 
 /** A round icon key. Sized generously — this is used one-handed, at a distance. */
