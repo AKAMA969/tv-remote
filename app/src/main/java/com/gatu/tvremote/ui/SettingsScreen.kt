@@ -109,6 +109,7 @@ fun SettingsScreen(
             onSelect = {
                 host = it.host
                 name = it.label
+                if (pairing == PairingStage.Idle) onPair(it.host, it.label)
             },
         )
 
